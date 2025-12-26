@@ -1,0 +1,28 @@
+# 生产环境配置
+elasticsearch:
+  use_ssl: true
+  verify_certs: true
+  timeout: 60
+  max_retries: 5
+
+retry:
+  max_attempts: 5
+  backoff_factor: 2.0
+  max_backoff: 120.0
+
+logging:
+  level: "INFO"
+  file_path: "/var/log/elasticsearch-client.log"
+  max_file_size: "50MB"
+  backup_count: 10
+
+health:
+  check_interval: 60
+  alert_thresholds:
+    response_time: 2.0
+    error_rate: 0.01
+
+performance:
+  bulk_size: 5000
+  scroll_size: 5000
+  connection_pool_size: 20

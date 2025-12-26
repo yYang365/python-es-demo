@@ -1,0 +1,92 @@
+name: 测试套件
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+
+    services:
+      elasticsearch:
+        image: docker.elastic.co/elasticsearch/elasticsearch:8.12.0
+        env:
+          discovery.type: single-node
+          xpack.security.enabled: false
+          ES_JAVA_OPTS: -Xms256m -Xmx256m
+        ports:
+          - 9200:9200
+        options: >-
+          --health-cmd="curl -f http://localhost:9200/_cluster/health || exit 1"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: 安装uv
+      uses: astral-sh/setup-uv@v2
+      with:
+        version: "latest"
+
+    - name: 设置Python ${{ matrix.python-version }}
+      run: uv python install ${{ matrix.python-version }}
+
+    - name: 安装依赖
+      run: |
+        uv sync --extra dev --extra test
+
+    - name: 等待Elasticsearch启动
+      run: |
+        timeout 60 bash -c 'until curl -f http://localhost:9200/_cluster/health; do sleep 2; done'
+
+    - name: 运行代码检查
+      run: |
+        uv run flake8 src tests
+        uv run black --check src tests
+        uv run isort --check-only src tests
+
+    - name: 运行类型检查
+      run: |
+        uv run mypy src
+
+    - name: 运行单元测试
+      run: |
+        uv run pytest tests/unit/ -v --cov=src --cov-report=xml
+
+    - name: 运行基于属性的测试
+      run: |
+        uv run pytest tests/property/ -v --hypothesis-show-statistics
+
+    - name: 运行集成测试
+      run: |
+        uv run pytest tests/integration/ -v
+      env:
+        ES_HOST: localhost:9200
+
+    - name: 上传覆盖率报告
+      uses: codecov/codecov-action@v3
+      with:
+        file: ./coverage.xml
+        flags: unittests
+        name: codecov-umbrella
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: 安装uv
+      uses: astral-sh/setup-uv@v2
+      
+    - name: 安全扫描
+      run: |
+        uv tool install safety
+        uv export --format requirements-txt | uv tool run safety check --stdin
